@@ -2,31 +2,8 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"strings"
 )
-
-func init() {
-	// main.go calls flag.Parse() in init(); strip -test.* args first (non-test inits run before main.go).
-	hasTestArgs := false
-	for _, arg := range os.Args[1:] {
-		if strings.HasPrefix(arg, "-test.") {
-			hasTestArgs = true
-			break
-		}
-	}
-	if !hasTestArgs {
-		return
-	}
-	filtered := []string{os.Args[0]}
-	for _, arg := range os.Args[1:] {
-		if strings.HasPrefix(arg, "-test.") {
-			continue
-		}
-		filtered = append(filtered, arg)
-	}
-	os.Args = filtered
-}
 
 type audioFormatInfo struct {
 	Key        string   // normalized key returned in API (ogg, mpeg, aac, mp4, amr, opus)
