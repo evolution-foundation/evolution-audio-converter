@@ -143,7 +143,11 @@ All requests must include the `apikey` header with your API key.
 Converts audio files to different formats with optional transcription.
 
 **Input formats**: MP3, WAV, M4A, OGG, FLAC, AAC, and more
-**Output formats**: `ogg` (default), `mp3`, `wav`, `m4a`, `mp4`
+**Output formats**: `ogg` (default), `opus`, `mpeg`/`mp3`, `aac`, `mp4`/`m4a`, `amr`
+
+Request aliases `mp3` and `m4a` normalize to response format keys `mpeg` and `mp4`.
+
+`amr` requires an FFmpeg build with an AMR-NB encoder (e.g. `libopencore_amrnb`); default Alpine/Homebrew FFmpeg often lack it. Prefer `ogg` or `mpeg` for WhatsApp.
 
 Parameters:
 - `file`: Audio file (form-data)
@@ -152,6 +156,32 @@ Parameters:
 - `format`: Output format (default: `ogg`)
 - `transcribe`: Enable transcription (`true` or `false`)
 - `language`: Transcription language code (e.g., "en", "es", "pt")
+
+#### Process Audio (Binary)
+
+`POST /process-audio/binary`
+
+Same inputs as `/process-audio`, but returns the converted file as raw bytes
+(optimized for `ENABLE_S3_STORAGE=false` and Meta/WhatsApp uploads).
+
+Response headers:
+- `Content-Type`: `audio/ogg` | `audio/mpeg` | `audio/aac` | `audio/mp4` | `audio/amr`
+- `Content-Disposition`: `attachment; filename="audio.<ext>"`
+- `X-Audio-Duration`: duration in seconds
+- `X-Audio-Format`: normalized format key
+- Body: binary audio
+
+Note: ignores `transcribe`. Does not use S3.
+
+Example:
+
+```bash
+curl -H "apikey: YOUR_KEY" \
+  -F "url=https://example.com/audio.ogg" \
+  -F "format=ogg" \
+  https://file-converter.liderhub.ai/process-audio/binary \
+  --output audio.ogg
+```
 
 #### Process Video
 
