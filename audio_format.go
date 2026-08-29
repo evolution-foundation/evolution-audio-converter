@@ -72,9 +72,9 @@ func resolveAudioFormat(format string) (audioFormatInfo, error) {
 			MIME: "audio/mp4",
 			Ext:  "m4a",
 			FFmpegArgs: []string{
-				"-f", "ipod", "-vn", "-c:a", "aac",
+				"-f", "mp4", "-vn", "-c:a", "aac",
 				"-b:a", "128k", "-ar", "44100", "-ac", "1",
-				"-movflags", "+faststart",
+				"-movflags", "frag_keyframe+empty_moov+default_base_moof",
 				"-map_metadata", "-1", "-map_chapters", "-1",
 			},
 		}, nil

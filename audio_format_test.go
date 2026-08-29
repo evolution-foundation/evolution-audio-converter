@@ -59,3 +59,20 @@ func TestResolveAudioFormat_MpegUsesMp3Codec(t *testing.T) {
 		t.Fatal("mpeg must not use libopus")
 	}
 }
+
+func TestResolveAudioFormat_Mp4UsesPipeFriendlyMuxer(t *testing.T) {
+	got, err := resolveAudioFormat("mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(got.FFmpegArgs, " ")
+	if !strings.Contains(joined, "-f mp4") {
+		t.Fatalf("mp4 args should use -f mp4, got: %v", got.FFmpegArgs)
+	}
+	if !strings.Contains(joined, "frag_keyframe") {
+		t.Fatalf("mp4 args should use frag_keyframe movflags for pipes, got: %v", got.FFmpegArgs)
+	}
+	if strings.Contains(joined, "ipod") || strings.Contains(joined, "+faststart") {
+		t.Fatalf("mp4 must not use ipod/+faststart (non-seekable), got: %v", got.FFmpegArgs)
+	}
+}
