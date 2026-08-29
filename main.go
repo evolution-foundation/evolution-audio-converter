@@ -742,6 +742,37 @@ func processAudio(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
+func processAudioBinary(c *gin.Context) {
+	if !validateAPIKey(c) {
+		return
+	}
+
+	inputData, err := getInputData(c)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	format := c.DefaultPostForm("format", "ogg")
+	convertedData, duration, info, err := convertAudio(inputData, format)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if strings.Contains(err.Error(), "unsupported format") {
+			status = http.StatusBadRequest
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+
+	filename := fmt.Sprintf("audio.%s", info.Ext)
+	c.Header("Content-Type", info.MIME)
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	c.Header("X-Audio-Duration", strconv.Itoa(duration))
+	c.Header("X-Audio-Format", info.Key)
+	c.Header("Content-Length", strconv.Itoa(len(convertedData)))
+	c.Data(http.StatusOK, info.MIME, convertedData)
+}
+
 func validateOrigin(origin string) bool {
 	fmt.Printf("Validating origin: %s\n", origin)
 	fmt.Printf("Allowed origins: %v\n", allowedOrigins)
@@ -929,6 +960,7 @@ func main() {
 	router.Use(originMiddleware())
 
 	router.POST("/process-audio", processAudio)
+	router.POST("/process-audio/binary", processAudioBinary)
 	router.POST("/process-video", processVideo)
 	router.POST("/process-image", processImage)
 	router.POST("/transcribe", transcribeOnly)
