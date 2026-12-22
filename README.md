@@ -396,6 +396,12 @@ With S3 storage enabled:
 - **Fallback**: Automatic fallback to base64 if upload fails
 
 ### Error Handling
+- Audio endpoints answer with a status that tells the caller whether to retry:
+  - `400`: malformed request (no `file`, `base64` or `url`; unsupported `format`).
+  - `422`: the input is not audio FFmpeg can decode (corrupt, truncated, not audio). Retrying the same file gives the same result.
+  - `502`: the `url` could not be downloaded (network error or non-2xx). Worth retrying.
+  - `500`: anything else (FFmpeg killed, disk error). Worth retrying.
+- Audio input is written to a temporary file before FFmpeg reads it, so MP4/M4A with the `moov` atom at the end (Android `MediaRecorder`) converts. Read through a pipe, FFmpeg exits 0 with an empty output.
 - Comprehensive error messages with FFmpeg details
 - Automatic cleanup of temporary files
 - Graceful fallback mechanisms

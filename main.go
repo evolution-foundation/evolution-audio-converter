@@ -157,56 +157,6 @@ func validateAPIKey(c *gin.Context) bool {
 	return true
 }
 
-func convertAudio(inputData []byte, format string) ([]byte, int, audioFormatInfo, error) {
-	info, err := resolveAudioFormat(format)
-	if err != nil {
-		return nil, 0, audioFormatInfo{}, err
-	}
-
-	args := []string{"-i", "pipe:0"}
-	args = append(args, info.FFmpegArgs...)
-	args = append(args, "pipe:1")
-	cmd := exec.Command("ffmpeg", args...)
-
-	outBuffer := bufferPool.Get().(*bytes.Buffer)
-	errBuffer := bufferPool.Get().(*bytes.Buffer)
-	defer bufferPool.Put(outBuffer)
-	defer bufferPool.Put(errBuffer)
-
-	outBuffer.Reset()
-	errBuffer.Reset()
-
-	cmd.Stdin = bytes.NewReader(inputData)
-	cmd.Stdout = outBuffer
-	cmd.Stderr = errBuffer
-
-	if err := cmd.Run(); err != nil {
-		return nil, 0, audioFormatInfo{}, fmt.Errorf("error during conversion: %v, details: %s", err, errBuffer.String())
-	}
-
-	convertedData := make([]byte, outBuffer.Len())
-	copy(convertedData, outBuffer.Bytes())
-
-	outputText := errBuffer.String()
-	splitTime := strings.Split(outputText, "time=")
-	if len(splitTime) < 2 {
-		return nil, 0, audioFormatInfo{}, errors.New("duração não encontrada")
-	}
-
-	re := regexp.MustCompile(`(\d+):(\d+):(\d+\.\d+)`)
-	matches := re.FindStringSubmatch(splitTime[len(splitTime)-1])
-	if len(matches) != 4 {
-		return nil, 0, audioFormatInfo{}, errors.New("formato de duração não encontrado")
-	}
-
-	hours, _ := strconv.ParseFloat(matches[1], 64)
-	minutes, _ := strconv.ParseFloat(matches[2], 64)
-	seconds, _ := strconv.ParseFloat(matches[3], 64)
-	duration := int(hours*3600 + minutes*60 + seconds)
-
-	return convertedData, duration, info, nil
-}
-
 func convertVideo(inputData []byte, format string) ([]byte, int, error) {
 	// Create temporary input file - vídeos são mais complexos e FFmpeg precisa analisar completamente
 	tempInputFile, err := os.CreateTemp("", "video-input-*")
@@ -435,11 +385,29 @@ func convertImage(inputData []byte, format string) ([]byte, error) {
 func fetchAudioFromURL(url string) ([]byte, error) {
 	resp, err := httpClient.Get(url)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", errSourceFetch, err)
 	}
 	defer resp.Body.Close()
 
-	return io.ReadAll(resp.Body)
+	// Sem isto, um 403 de URL vencida virava "áudio" e chegava ao ffmpeg.
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, fmt.Errorf("%w: status %d", errSourceFetch, resp.StatusCode)
+	}
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errSourceFetch, err)
+	}
+	return data, nil
+}
+
+// inputErrorStatus: falha ao baixar a URL é transitória (502); o resto é
+// pedido mal formado (400).
+func inputErrorStatus(err error) int {
+	if errors.Is(err, errSourceFetch) {
+		return http.StatusBadGateway
+	}
+	return http.StatusBadRequest
 }
 
 func getInputData(c *gin.Context) ([]byte, error) {
@@ -693,7 +661,7 @@ func processAudio(c *gin.Context) {
 
 	inputData, err := getInputData(c)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(inputErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
@@ -701,11 +669,8 @@ func processAudio(c *gin.Context) {
 
 	convertedData, duration, info, err := convertAudio(inputData, format)
 	if err != nil {
-		status := http.StatusInternalServerError
-		if strings.Contains(err.Error(), "unsupported format") {
-			status = http.StatusBadRequest
-		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		fmt.Printf("Audio conversion failed (format=%s, bytes=%d): %v\n", format, len(inputData), err)
+		c.JSON(audioErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
@@ -749,18 +714,15 @@ func processAudioBinary(c *gin.Context) {
 
 	inputData, err := getInputData(c)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(inputErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
 	format := c.DefaultPostForm("format", "ogg")
 	convertedData, duration, info, err := convertAudio(inputData, format)
 	if err != nil {
-		status := http.StatusInternalServerError
-		if strings.Contains(err.Error(), "unsupported format") {
-			status = http.StatusBadRequest
-		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		fmt.Printf("Audio conversion failed (format=%s, bytes=%d): %v\n", format, len(inputData), err)
+		c.JSON(audioErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
@@ -835,14 +797,14 @@ func transcribeOnly(c *gin.Context) {
 
 	inputData, err := getInputData(c)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(inputErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
 	// Converter para ogg primeiro
 	convertedData, _, _, err := convertAudio(inputData, "ogg")
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(audioErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 
